@@ -22,6 +22,12 @@ const selectedRef = computed({
   },
 })
 
+const previousSelectedEvent = computed(() => {
+  if (!store.selectedId) return null
+  const idx = store.events.findIndex((item) => item.id === store.selectedId)
+  return idx >= 0 && idx + 1 < store.events.length ? store.events[idx + 1]! : null
+})
+
 useKeyboardShortcuts({
   searchInput,
   filteredEvents: filteredRef,
@@ -178,6 +184,7 @@ async function handleFileImport(e: Event) {
       />
       <TraceInspector
         :event="store.selectedEvent"
+        :previous-event="previousSelectedEvent"
         @replay="(ev) => store.replayEvent(ev)"
       />
     </main>

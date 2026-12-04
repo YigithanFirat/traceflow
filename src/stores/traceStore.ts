@@ -1,20 +1,65 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { TraceEvent, TraceFilterState } from '../types/trace'
 
 const MAX_EVENTS = 250
+const STORAGE_KEY = 'traceflow:filters:v1'
+
+function loadInitialFilters(): TraceFilterState {
+  const fallback: TraceFilterState = {
+    search: '',
+    protocol: 'ALL',
+    statusCategory: 'all',
+    minDurationMs: 0,
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<TraceFilterState>
+    return {
+      search: typeof parsed.search === 'string' ? parsed.search : fallback.search,
+      protocol:
+        parsed.protocol === 'HTTP' ||
+        parsed.protocol === 'WS' ||
+        parsed.protocol === 'QUEUE' ||
+        parsed.protocol === 'ALL'
+          ? parsed.protocol
+          : fallback.protocol,
+      statusCategory:
+        parsed.statusCategory === 'all' ||
+        parsed.statusCategory === 'success' ||
+        parsed.statusCategory === 'slow' ||
+        parsed.statusCategory === 'error'
+          ? parsed.statusCategory
+          : fallback.statusCategory,
+      minDurationMs:
+        typeof parsed.minDurationMs === 'number' && parsed.minDurationMs >= 0
+          ? parsed.minDurationMs
+          : fallback.minDurationMs,
+    }
+  } catch {
+    return fallback
+  }
+}
 
 export const useTraceStore = defineStore('trace', () => {
   const events = ref<TraceEvent[]>([])
   const selectedId = ref<string | null>(null)
   const isPaused = ref(false)
 
-  const filters = ref<TraceFilterState>({
-    search: '',
-    protocol: 'ALL',
-    statusCategory: 'all',
-    minDurationMs: 0,
-  })
+  const filters = ref<TraceFilterState>(loadInitialFilters())
+
+  watch(
+    filters,
+    (next) => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // Depolama kotası veya kısıtlı ortam hatalarını yoksay
+      }
+    },
+    { deep: true }
+  )
 
   const filteredEvents = computed(() => {
     const query = filters.value.search.trim().toLowerCase()
