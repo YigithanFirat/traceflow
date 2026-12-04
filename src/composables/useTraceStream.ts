@@ -63,8 +63,13 @@ export function useTraceStream(intervalMs = 950) {
   const isRunning = ref(false)
   let timer: number | null = null
 
+  const socket = ref<WebSocket | null>(null)
+  const wsError = ref<string | null>(null)
+
   function start() {
     if (timer !== null) return
+    disconnectWebSocket()
+    wsError.value = null
     isRunning.value = true
     for (let i = 0; i < 6; i++) {
       store.pushEvent(createMockEvent())
@@ -88,7 +93,69 @@ export function useTraceStream(intervalMs = 950) {
     }
   }
 
-  onUnmounted(stop)
+  function connectWebSocket(url: string) {
+    stop()
+    disconnectWebSocket()
+    wsError.value = null
 
-  return { isRunning, start, stop, injectBurst }
+    try {
+      const ws = new WebSocket(url)
+      socket.value = ws
+
+      ws.onmessage = (msg) => {
+        try {
+          const parsed = JSON.parse(String(msg.data)) as Partial<TraceEvent>
+          if (!parsed.endpoint) return
+          store.pushEvent({
+            id: typeof parsed.id === 'string' ? parsed.id : crypto.randomUUID(),
+            timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : Date.now(),
+            protocol: parsed.protocol ?? 'WS',
+            method: parsed.method ?? 'EVENT',
+            endpoint: parsed.endpoint,
+            status: typeof parsed.status === 'number' ? parsed.status : 200,
+            durationMs: typeof parsed.durationMs === 'number' ? parsed.durationMs : 15,
+            requestHeaders: parsed.requestHeaders ?? {},
+            requestBody: parsed.requestBody ?? null,
+            responseBody: parsed.responseBody ?? parsed,
+            tags: Array.isArray(parsed.tags) ? parsed.tags : ['ws-live'],
+          })
+        } catch {
+          wsError.value = 'Gelen WebSocket mesajı geçerli JSON değil.'
+        }
+      }
+
+      ws.onerror = () => {
+        wsError.value = 'WebSocket bağlantısında hata oluştu.'
+      }
+
+      ws.onclose = () => {
+        socket.value = null
+      }
+    } catch {
+      wsError.value = 'Geçersiz WebSocket adresi.'
+    }
+  }
+
+  function disconnectWebSocket() {
+    if (socket.value) {
+      socket.value.close()
+      socket.value = null
+    }
+  }
+
+  onUnmounted(() => {
+    stop()
+    disconnectWebSocket()
+  })
+
+  return {
+    isRunning,
+    start,
+    stop,
+    injectBurst,
+    socket,
+    wsError,
+    connectWebSocket,
+    disconnectWebSocket,
+  }
 }

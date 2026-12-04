@@ -81,6 +81,25 @@ export const useTraceStore = defineStore('trace', () => {
     selectedId.value = replayed.id
   }
 
+  function importEvents(imported: TraceEvent[]) {
+    if (!Array.isArray(imported) || imported.length === 0) return
+    const valid = imported.filter(
+      (item): item is TraceEvent =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof item.id === 'string' &&
+        typeof item.timestamp === 'number' &&
+        typeof item.endpoint === 'string' &&
+        typeof item.status === 'number' &&
+        typeof item.durationMs === 'number'
+    )
+    const merged = [...valid, ...events.value].slice(0, MAX_EVENTS)
+    events.value = merged
+    if (merged.length > 0 && !selectedId.value) {
+      selectedId.value = merged[0]!.id
+    }
+  }
+
   function clearEvents() {
     events.value = []
     selectedId.value = null
@@ -96,6 +115,7 @@ export const useTraceStore = defineStore('trace', () => {
     stats,
     pushEvent,
     replayEvent,
+    importEvents,
     clearEvents,
   }
 })
