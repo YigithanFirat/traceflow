@@ -1,0 +1,101 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import type { TraceEvent, TraceFilterState } from '../types/trace'
+
+const MAX_EVENTS = 250
+
+export const useTraceStore = defineStore('trace', () => {
+  const events = ref<TraceEvent[]>([])
+  const selectedId = ref<string | null>(null)
+  const isPaused = ref(false)
+
+  const filters = ref<TraceFilterState>({
+    search: '',
+    protocol: 'ALL',
+    statusCategory: 'all',
+    minDurationMs: 0,
+  })
+
+  const filteredEvents = computed(() => {
+    const query = filters.value.search.trim().toLowerCase()
+
+    return events.value.filter((item) => {
+      if (filters.value.protocol !== 'ALL' && item.protocol !== filters.value.protocol) {
+        return false
+      }
+
+      if (filters.value.statusCategory === 'error' && item.status < 400) return false
+      if (filters.value.statusCategory === 'slow' && item.durationMs < 500) return false
+      if (filters.value.statusCategory === 'success' && (item.status >= 400 || item.durationMs >= 500)) {
+        return false
+      }
+
+      if (item.durationMs < filters.value.minDurationMs) return false
+
+      if (!query) return true
+
+      return (
+        item.endpoint.toLowerCase().includes(query) ||
+        item.method.toLowerCase().includes(query) ||
+        String(item.status).includes(query) ||
+        item.tags.some((tag) => tag.toLowerCase().includes(query))
+      )
+    })
+  })
+
+  const selectedEvent = computed(() =>
+    events.value.find((item) => item.id === selectedId.value) ?? null
+  )
+
+  const stats = computed(() => {
+    const total = events.value.length
+    const errors = events.value.filter((e) => e.status >= 400).length
+    const slow = events.value.filter((e) => e.durationMs >= 500).length
+    const avgMs = total
+      ? Math.round(events.value.reduce((acc, e) => acc + e.durationMs, 0) / total)
+      : 0
+
+    return { total, errors, slow, avgMs }
+  })
+
+  function pushEvent(event: TraceEvent) {
+    if (isPaused.value) return
+    events.value.unshift(event)
+    if (events.value.length > MAX_EVENTS) {
+      events.value.length = MAX_EVENTS
+    }
+    if (!selectedId.value) {
+      selectedId.value = event.id
+    }
+  }
+
+  function replayEvent(event: TraceEvent) {
+    const replayed: TraceEvent = {
+      ...event,
+      id: crypto.randomUUID(),
+      timestamp: Date.now(),
+      durationMs: Math.max(12, Math.round(event.durationMs * (0.7 + Math.random() * 0.5))),
+      tags: Array.from(new Set([...event.tags, 'replayed'])),
+    }
+    events.value.unshift(replayed)
+    selectedId.value = replayed.id
+  }
+
+  function clearEvents() {
+    events.value = []
+    selectedId.value = null
+  }
+
+  return {
+    events,
+    selectedId,
+    isPaused,
+    filters,
+    filteredEvents,
+    selectedEvent,
+    stats,
+    pushEvent,
+    replayEvent,
+    clearEvents,
+  }
+})
